@@ -22,6 +22,7 @@ export default function ProjectPage({ params }: PageProps) {
   const [newTitle, setNewTitle] = useState("");
   const [newColumn, setNewColumn] = useState<TaskStatus>("todo");
   const [error, setError] = useState<string | null>(null);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!getToken()) router.replace("/login");
@@ -43,6 +44,26 @@ export default function ProjectPage({ params }: PageProps) {
       queryClient.invalidateQueries({ queryKey: ["project", id] });
     },
     onError: (err) => setError(err instanceof Error ? err.message : "create failed"),
+  });
+
+  const exportToAirtable = useMutation({
+    mutationFn: () =>
+      apiFetch<{
+        created: number;
+        updated: number;
+        failed: number;
+        errors: { taskId: string; message: string }[];
+      }>(`/api/projects/${id}/export/airtable`, {
+        method: "POST",
+      }),
+    onSuccess: (result) => {
+      setExportMessage(
+        `Airtable export complete: ${result.created} created, ${result.updated} updated, ${result.failed} failed.`
+      );
+    },
+    onError: (err) => {
+      setExportMessage(err instanceof Error ? err.message : "Airtable export failed");
+    },
   });
 
   const project = data?.project;
@@ -91,6 +112,26 @@ export default function ProjectPage({ params }: PageProps) {
                   owner: {project.owner.name} · {project.memberships.length} members
                 </p>
               </div>
+            </div>
+
+            <div className="m-3 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMessage(null);
+                  exportToAirtable.mutate();
+                }}
+                disabled={exportToAirtable.isPending}
+                className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {exportToAirtable.isPending ? "Exporting..." : "Export to Airtable"}
+              </button>
+
+              {exportMessage && (
+                <p className="text-sm text-muted">
+                  {exportMessage}
+                </p>
+              )}
             </div>
 
             <section className="bg-surface border border-border rounded-lg p-4 mb-6">
