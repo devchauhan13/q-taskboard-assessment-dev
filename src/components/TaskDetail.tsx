@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-client";
 import type { ApiTask, ApiProjectMember, TaskStatus } from "@/types";
 import { STATUS_LABELS, STATUS_ORDER } from "@/types";
+
 
 type Props = {
   task: ApiTask;
@@ -20,6 +21,7 @@ export function TaskDetail({ task, projectId, members, onClose }: Props) {
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [assigneeId, setAssigneeId] = useState<string>(task.assigneeId ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [commentBody, setCommentBody] = useState("");
 
   const updateTask = useMutation({
     mutationFn: (input: Partial<ApiTask>) =>
@@ -32,6 +34,41 @@ export function TaskDetail({ task, projectId, members, onClose }: Props) {
       onClose();
     },
     onError: (err) => setError(err instanceof Error ? err.message : "save failed"),
+  });
+
+  const commentsQuery = useQuery({
+    queryKey: ["task-comments", task.id],
+    queryFn: () =>
+      apiFetch<{
+        comments: {
+          id: string;
+          body: string;
+          createdAt: string;
+          author: {
+            id: string;
+            name: string | null;
+            email: string;
+          };
+        }[];
+      }>(`/api/tasks/${task.id}/comments`),
+    enabled: Boolean(task.id),
+
+  });
+
+  const postComment = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ body: commentBody }),
+      }),
+    onSuccess: () => {
+      setCommentBody("");
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ["task-comments", task.id] });
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : "Failed to post comment");
+    },
   });
 
   const deleteTask = useMutation({
@@ -154,6 +191,52 @@ export function TaskDetail({ task, projectId, members, onClose }: Props) {
           </div>
         </div>
       </div>
+      <section className="mt-6 rounded-lg border p-4">
+        <h3 className="mb-3 text-lg font-semibold">Comments</h3>
+
+        {commentsQuery.isLoading ? (
+          <p className="text-sm text-muted">Loading comments...</p>
+        ) : commentsQuery.data?.comments?.length ? (
+          <div className="space-y-3">
+            {commentsQuery.data.comments.map((comment) => (
+              <div key={comment.id} className="rounded-md border p-3">
+                <div className="mb-1 text-sm font-medium">
+                  {comment.author?.name ?? comment.author?.email ?? "Unknown user"}
+                </div>
+                <p className="text-sm">{comment.body}</p>
+                <p className="mt-1 text-xs text-muted">
+                  {new Date(comment.createdAt).toLocaleString()}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">No comments yet.</p>
+        )}
+        <form
+          className="mt-4 space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            postComment.mutate();
+          }}
+        >
+          <textarea
+            value={commentBody}
+            onChange={(event) => setCommentBody(event.target.value)}
+            placeholder="Write a comment..."
+            className="w-full rounded-md border p-2 text-sm"
+            rows={3}
+          />
+
+          <button
+            type="submit"
+            disabled={postComment.isPending || !commentBody.trim()}
+            className="rounded-md border px-3 py-2 text-sm font-medium disabled:opacity-60"
+          >
+            {postComment.isPending ? "Posting..." : "Post comment"}
+          </button>
+        </form>
+      </section>
     </div>
   );
 }
